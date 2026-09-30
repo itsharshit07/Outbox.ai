@@ -5,6 +5,7 @@ Production-oriented email scheduling with a Next.js dashboard, an Express/BullMQ
 ## Submission demo
 
 **Demo video:** `[5-minute demo video]`.
+**Try It Out:** `[5-minute demo video]`.
 
 ## Features implemented
 
