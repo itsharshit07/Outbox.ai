@@ -1,0 +1,93 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EmailStatus {
+  SCHEDULED
+  PROCESSING
+  SENT
+  FAILED
+}
+
+model User {
+  id          String              @id @default(cuid())
+  email       String              @unique
+  name        String?
+  image       String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  accounts    Account[]
+  campaigns   Campaign[]
+  slack       SlackInstallation?
+}
+
+model Account {
+  id                String @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  access_token      String?
+  refresh_token     String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Campaign {
+  id            String          @id @default(cuid())
+  ownerId       String
+  senderEmail   String
+  subject       String
+  body          String
+  startAt       DateTime
+  intervalMs    Int
+  hourlyLimit   Int
+  createdAt     DateTime        @default(now())
+  owner         User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  deliveries    EmailDelivery[]
+
+  @@index([ownerId, createdAt])
+}
+
+model EmailDelivery {
+  id              String      @id @default(cuid())
+  campaignId      String
+  recipient       String
+  subject         String
+  body            String
+  senderEmail     String
+  scheduledAt     DateTime
+  sentAt          DateTime?
+  status          EmailStatus @default(SCHEDULED)
+  providerMessage String?
+  errorMessage    String?
+  idempotencyKey  String      @unique
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  campaign        Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, scheduledAt])
+  @@index([senderEmail, status, scheduledAt])
+}
+
+model SlackInstallation {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  teamId      String
+  teamName    String?
+  accessToken String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
