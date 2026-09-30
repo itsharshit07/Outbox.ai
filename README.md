@@ -5,7 +5,7 @@ Production-oriented email scheduling with a Next.js dashboard, an Express/BullMQ
 ## Submission links
 
 - **Hosted app:** [Outbox Scheduler](https://outbox-1uwbm0zke-harshit-golas-projects.vercel.app/login)
-- **Demo video:** [Watch the 5-minute walkthrough](https://drive.google.com/file/d/17abZPeT7YpnSDnnAfxuUbE3gOgDRFw93/view?usp=drive_link)
+- **Demo video:** [Watch Demo walkthrough](https://drive.google.com/file/d/17abZPeT7YpnSDnnAfxuUbE3gOgDRFw93/view?usp=drive_link)
 ## Features implemented
 
 | Area | Implemented functionality |
