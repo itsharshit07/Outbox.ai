@@ -2,11 +2,10 @@
 
 Production-oriented email scheduling with a Next.js dashboard, an Express/BullMQ worker, Postgres, Redis, Elasticsearch indexing, Ethereal SMTP, and OAuth for Google and Slack.
 
-## Submission demo
+## Submission links
 
-**Demo video:** `[5-minute demo video]`.
-**Try It Out:** `(https://outbox-1uwbm0zke-harshit-golas-projects.vercel.app/login)`.
-
+- **Hosted app:** [Outbox Scheduler](https://outbox-1uwbm0zke-harshit-golas-projects.vercel.app/login)
+- **Demo video:** [Watch the 5-minute walkthrough](https://drive.google.com/file/d/17abZPeT7YpnSDnnAfxuUbE3gOgDRFw93/view?usp=drive_link)
 ## Features implemented
 
 | Area | Implemented functionality |
