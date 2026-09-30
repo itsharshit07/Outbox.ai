@@ -2,6 +2,26 @@
 
 Production-oriented email scheduling with a Next.js dashboard, an Express/BullMQ worker, Postgres, Redis, Elasticsearch indexing, Ethereal SMTP, and OAuth for Google and Slack.
 
+## Submission demo
+
+**Demo video:** Add the final recording link here before submitting: `[5-minute demo video](REPLACE_WITH_VIDEO_LINK)`.
+
+The recording checklist is included in [docs/demo-script.md](docs/demo-script.md). It covers scheduling emails, the Scheduled and Sent dashboard views, a worker restart, and a rate-limit demonstration.
+
+## Features implemented
+
+| Area | Implemented functionality |
+| --- | --- |
+| Backend scheduler | TypeScript API stores a campaign and individual delivery rows in PostgreSQL, then creates BullMQ delayed jobs in Redis. |
+| Persistence and idempotency | Delivery rows are durable; each queue job has a deterministic `delivery-<id>` ID; sent deliveries are skipped if a job is replayed. The worker reconciles scheduled rows at startup. |
+| Concurrency and pacing | `WORKER_CONCURRENCY` sets BullMQ parallelism. Redis Lua operations reserve pacing slots across worker instances. |
+| Rate limiting | A Redis-backed per-sender/per-hour counter defers, rather than drops, work at the next hourly window. |
+| Search | Successful deliveries are indexed in Elasticsearch using the delivery ID as the document ID. |
+| Notifications | Slack OAuth installation is stored per user; an hourly-limit event sends one Slack alert per sender per hour when connected. |
+| Authentication | Google OAuth login through Auth.js, with the signed-in user's name, email, and avatar shown in the dashboard. |
+| Frontend | Figma-inspired dashboard, compose flow, CSV/text lead parsing, scheduling controls, scheduled/sent views, loading states, empty states, and inline errors. |
+| Queue visibility | Express-hosted Bull Board provides protected real-time BullMQ visibility. |
+
 ## Architecture
 
 `apps` are intentionally separated by runtime responsibility:
@@ -12,16 +32,85 @@ Production-oriented email scheduling with a Next.js dashboard, an Express/BullMQ
 
 A long-lived BullMQ consumer must not run inside a Vercel function: serverless instances are request-scoped and can stop between jobs. The web tier is still fully Vercel-compatible; the worker uses the same database and Redis connection strings.
 
-## Local setup
+### Scheduling, persistence, and restart behavior
 
-1. Copy `.env.example` to `.env` and fill Google OAuth credentials. Set the Google redirect URI to `http://localhost:3000/api/auth/callback/google`.
-2. Start dependencies: `docker compose up -d`.
-3. Install packages: `npm install`.
-4. Generate the client and apply the schema: `npm run db:generate`, then `npm run db:push`.
-5. Start the dashboard: `npm run dev`.
-6. Start the worker in a second terminal: `npm run worker`.
+1. The frontend submits a campaign to `POST /api/emails`.
+2. The API writes the campaign and all recipient deliveries to PostgreSQL in durable rows.
+3. The API adds a delayed BullMQ job for each delivery. Redis owns delayed-job timing; no cron job is used.
+4. At startup, the worker reconciles remaining `SCHEDULED` rows back into the queue using the same deterministic job ID. Existing BullMQ job IDs make this safe to repeat.
+5. Before SMTP delivery, the worker checks the database state and returns immediately for a previously sent record. This protects against duplicate sends after retries or restarts.
 
-Open `http://localhost:3000`. Bull Board is at `http://localhost:4000/admin/queues` and uses the configured basic-auth credentials.
+### Rate limiting and concurrency
+
+- `WORKER_CONCURRENCY` controls how many BullMQ jobs one worker can process at once.
+- A Redis Lua operation allocates a send slot per sender, enforcing `max(campaign interval, MIN_SEND_INTERVAL_MS)` across all workers.
+- A second Redis Lua operation increments a sender-and-hour key atomically. If `MAX_EMAILS_PER_HOUR_PER_SENDER` is exhausted, the job throws a retryable error with a delay until the next hour rather than failing permanently.
+- A Redis `SET NX` key prevents duplicate Slack alerts for the same sender and hour.
+
+## Run locally
+
+### Prerequisites
+
+- Node.js 22+
+- Docker Desktop (for local PostgreSQL, Redis, and Elasticsearch)
+- A Google OAuth client for login
+- An Ethereal account for stable fake SMTP credentials
+
+### 1. Configure environment variables
+
+Copy `.env.example` to `.env`, then fill the secrets described below. Add this local Google redirect URI in Google Cloud Console:
+
+```txt
+http://localhost:3000/api/auth/callback/google
+```
+
+### 2. Run infrastructure and database
+
+```powershell
+docker compose up -d
+npm install
+npm run db:generate
+npm run db:push
+```
+
+### 3. Run the frontend and API
+
+In the first terminal:
+
+```powershell
+npm run dev
+```
+
+Open `http://localhost:3000` and sign in with Google.
+
+### 4. Run the backend worker
+
+In a second terminal:
+
+```powershell
+npm run worker
+```
+
+Bull Board is at `http://localhost:4000/admin/queues` and uses `BULL_BOARD_USER` / `BULL_BOARD_PASSWORD` basic authentication.
+
+## Environment variables
+
+| Variable | Required by | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | API and worker | PostgreSQL connection string. |
+| `REDIS_URL` | API and worker | Redis connection string for BullMQ, rate limiting, and pacing. |
+| `ELASTICSEARCH_NODE` | Worker | Elasticsearch endpoint. |
+| `ELASTICSEARCH_API_KEY` | Worker, hosted Elasticsearch only | Optional Elastic Cloud API key. |
+| `AUTH_SECRET` | Frontend/API | Auth.js session encryption secret. |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Frontend/API | Google OAuth Web Client credentials. |
+| `APP_URL` | Frontend/API | Public web URL, used by Slack OAuth callbacks. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Worker | Ethereal SMTP connection details. |
+| `WORKER_CONCURRENCY` | Worker | Number of simultaneous BullMQ jobs. |
+| `MIN_SEND_INTERVAL_MS` | Worker | Provider-throttling delay floor per sender. |
+| `MAX_EMAILS_PER_HOUR_PER_SENDER` | Worker | Sender-level hourly cap. |
+| `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` | Frontend/API | Slack OAuth credentials. |
+| `SLACK_NOTIFICATION_CHANNEL` | Worker | Channel ID for rate-limit alerts. |
+| `BULL_BOARD_USER`, `BULL_BOARD_PASSWORD` | Worker | Bull Board basic-auth credentials. |
 
 ## OAuth configuration
 
@@ -68,8 +157,12 @@ Keep every value below server-side in `.env` locally and Vercel's **Project Sett
 
 The worker indexes every successful delivery into `email-deliveries` using the delivery ID as its document ID. This keeps indexing idempotent. The web API currently uses Postgres for small, tenant-scoped dashboard filters; swap `/api/search` to an Elasticsearch `multi_match` query for large production datasets without changing the worker contract.
 
-## Production deployment
+## Assumptions, shortcuts, and trade-offs
 
-Create the following environment variables in Vercel: `DATABASE_URL`, `REDIS_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `APP_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, and `SLACK_NOTIFICATION_CHANNEL`. Add the SMTP and Elasticsearch variables to both Vercel and the worker host. Deploy the worker image separately with the same `DATABASE_URL` and `REDIS_URL`.
-
-Use a managed Redis service with durable persistence and a managed Postgres database. Do not run `docker-compose.yml` on Vercel; it is intended for local development.
+- **Deployment split:** Vercel hosts the Next.js dashboard/API; a persistent Railway-style service hosts the Express/BullMQ worker. Running a long-lived BullMQ worker in Vercel serverless functions would be unreliable.
+- **Ethereal is demo-only:** Ethereal proves SMTP integration but does not deliver to real inboxes. A production provider such as SES, Postmark, or Resend should replace it for a real product.
+- **Fixed hourly windows:** The rate limiter uses a simple sender/hour Redis key. It is atomic across workers and easy to observe, but a rolling window or provider-specific limiter may be fairer in a high-volume product.
+- **Search read path:** The worker indexes sent delivery documents in Elasticsearch. The current dashboard's lightweight filter still queries Postgres; a production-scale global search endpoint should query Elasticsearch directly.
+- **Slack token storage:** Tokens are persisted to satisfy OAuth reconnect behavior. A production deployment should encrypt this column with a KMS or application-level envelope encryption before storing it.
+- **No retry UI:** BullMQ retries transient worker failures; the dashboard currently focuses on scheduled and sent/failed records rather than exposing manual retry/cancel controls.
+- **One tenant per authenticated user:** The current ownership boundary is the Google-authenticated user. A team/organization model can be added if multiple users must share senders and Slack installations.
