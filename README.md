@@ -4,9 +4,7 @@ Production-oriented email scheduling with a Next.js dashboard, an Express/BullMQ
 
 ## Submission demo
 
-**Demo video:** Add the final recording link here before submitting: `[5-minute demo video](REPLACE_WITH_VIDEO_LINK)`.
-
-The recording checklist is included in [docs/demo-script.md](docs/demo-script.md). It covers scheduling emails, the Scheduled and Sent dashboard views, a worker restart, and a rate-limit demonstration.
+**Demo video:** `[5-minute demo video]`.
 
 ## Features implemented
 
